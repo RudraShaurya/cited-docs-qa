@@ -161,6 +161,11 @@ uv run pytest
 - **Refuse twice.** Once before the LLM runs (weak retrieval), once after
   (an answer with no valid citation is treated as unsupported) — a model
   that occasionally forgets to cite can't silently produce an unchecked claim.
+- **Editions, not overwrites.** `data/raw/archive/` holds superseded
+  editions of four fact sheets. Each document's "Last updated" date is
+  parsed at ingestion and editions of the same document are linked by
+  name, so ordinary questions only ever see the newest edition, while
+  history-aware search can compare editions.
 - **Pluggable LLM, free by default.** Development and CI run entirely on a
   local Ollama model; switching to Claude or OpenAI is a config change, not a
   code change.

@@ -64,6 +64,8 @@ class DocumentResponse(BaseModel):
     title: str
     chunk_count: int
     ingested_at: str
+    last_updated: str | None
+    is_current: bool
 
 
 class IngestResponse(BaseModel):
@@ -130,17 +132,23 @@ def list_documents():
     with pool.connection() as conn:
         rows = conn.execute(
             """
-            SELECT d.id, d.title, d.ingested_at, COUNT(c.id) AS chunk_count
+            SELECT d.id, d.title, d.ingested_at, COUNT(c.id) AS chunk_count,
+                   d.last_updated, d.is_current
             FROM documents d
             LEFT JOIN chunks c ON c.document_id = d.id
-            GROUP BY d.id, d.title, d.ingested_at
+            GROUP BY d.id, d.title, d.ingested_at, d.last_updated, d.is_current
             ORDER BY d.ingested_at DESC
             """
         ).fetchall()
 
     return [
         DocumentResponse(
-            id=str(r[0]), title=r[1], ingested_at=r[2].isoformat(), chunk_count=r[3]
+            id=str(r[0]),
+            title=r[1],
+            ingested_at=r[2].isoformat(),
+            chunk_count=r[3],
+            last_updated=r[4].isoformat() if r[4] else None,
+            is_current=r[5],
         )
         for r in rows
     ]

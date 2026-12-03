@@ -40,3 +40,20 @@ fairwork.gov.au, used under CC BY-NC 4.0.
 Note: the "personal leave and compassionate leave" and "sick and carer's leave
 and compassionate leave" fact sheet pages both currently resolve to the same
 PDF (`sick-and-carers-leave-and-compassionate-leave-fs.pdf`) on fairwork.gov.au.
+
+## Earlier editions (`archive/`)
+
+Superseded editions of four fact sheets, retrieved 2026-12-04 from the
+Internet Archive's Wayback Machine, so questions like "what changed since
+2024?" have two real editions to compare. Same licence and attribution as
+above. Files are named `<family>--<YYYY-MM>.pdf`, where the date is the
+"Last updated" month printed in that edition; ingestion links each one to
+the current file of the same family and searches only the newest edition
+unless history is explicitly requested.
+
+| File | Edition ("Last updated") | Current edition | Wayback capture |
+| --- | --- | --- | --- |
+| Minimum-wages--2023-07.pdf | July 2023 | July 2026 | https://web.archive.org/web/20240423111021/https://www.fairwork.gov.au/sites/default/files/migration/723/Minimum-wages.pdf |
+| parental-leave-and-related-entitlements--2023-12.pdf | December 2023 | May 2026 | https://web.archive.org/web/20240620122546/https://www.fairwork.gov.au/sites/default/files/migration/723/parental-leave-and-related-entitlements.pdf |
+| requests-for-flexible-working-arrangements--2021-08.pdf | August 2021 | August 2023 | https://web.archive.org/web/20211202183718/https://www.fairwork.gov.au/sites/default/files/migration/723/requests-for-flexible-working-arrangements.pdf |
+| Record-keeping-and-pay-slips--2023-06.pdf | June 2023 | November 2025 | https://web.archive.org/web/20230923185100/https://www.fairwork.gov.au/sites/default/files/migration/723/Record-keeping-and-pay-slips.pdf |

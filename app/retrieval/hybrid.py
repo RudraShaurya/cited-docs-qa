@@ -25,15 +25,24 @@ def reciprocal_rank_fusion(result_lists: list[list[dict]], k_constant: int = RRF
     return fused
 
 
-def retrieve(question: str, k: int = 5, mode: str = "hybrid", fetch_k: int = 20) -> list[dict]:
-    """Retrieve the top-k chunks for a question using the given mode."""
+def retrieve(
+    question: str,
+    k: int = 5,
+    mode: str = "hybrid",
+    fetch_k: int = 20,
+    include_history: bool = False,
+) -> list[dict]:
+    """Retrieve the top-k chunks for a question using the given mode.
+
+    Only current editions are searched unless `include_history` is set.
+    """
     if mode == "vector":
-        return vector_search(question, k=fetch_k)[:k]
+        return vector_search(question, k=fetch_k, include_history=include_history)[:k]
     if mode == "keyword":
-        return keyword_search(question, k=fetch_k)[:k]
+        return keyword_search(question, k=fetch_k, include_history=include_history)[:k]
     if mode == "hybrid":
-        vector_results = vector_search(question, k=fetch_k)
-        keyword_results = keyword_search(question, k=fetch_k)
+        vector_results = vector_search(question, k=fetch_k, include_history=include_history)
+        keyword_results = keyword_search(question, k=fetch_k, include_history=include_history)
         fused = reciprocal_rank_fusion([vector_results, keyword_results])
         return fused[:k]
     raise ValueError(f"Unknown retrieval mode: {mode!r}. Use 'vector', 'keyword' or 'hybrid'.")

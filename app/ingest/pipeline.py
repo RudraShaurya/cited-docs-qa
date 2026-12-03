@@ -6,9 +6,31 @@ from pathlib import Path
 from app.config import settings
 from app.db import get_pool, run_migrations
 from app.ingest.chunk import chunk_document
-from app.ingest.parse import parse_document
+from app.ingest.parse import find_last_updated, parse_document
+from app.retrieval.embed import backfill_missing_embeddings
 
 SUPPORTED_SUFFIXES = {".pdf", ".docx"}
+
+# Older editions are stored as "<family>--<YYYY-MM>.pdf", e.g.
+# "Minimum-wages--2023-07.pdf" is an earlier edition of "Minimum-wages.pdf".
+EDITION_SEPARATOR = "--"
+
+# A document is current unless another edition in its family is newer. An
+# undated edition counts as older than any dated one.
+_REFRESH_CURRENT = """
+    UPDATE documents d
+    SET is_current = NOT EXISTS (
+        SELECT 1 FROM documents o
+        WHERE o.family = d.family AND o.id <> d.id
+          AND (o.last_updated > d.last_updated
+               OR (d.last_updated IS NULL AND o.last_updated IS NOT NULL))
+    )
+    WHERE d.family = %s
+"""
+
+
+def family_of(name: str) -> str:
+    return name.split(EDITION_SEPARATOR, 1)[0]
 
 
 def sha256_of(path: Path) -> str:
@@ -30,9 +52,19 @@ def ingest_file(path: Path, title: str | None = None) -> dict:
 
     with pool.connection() as conn:
         existing = conn.execute(
-            "SELECT id FROM documents WHERE sha256 = %s", (digest,)
+            "SELECT id, family, last_updated FROM documents WHERE sha256 = %s", (digest,)
         ).fetchone()
         if existing:
+            if existing[2] is None:
+                # Ingested before editions were tracked; fill the date in now.
+                last_updated = find_last_updated(parse_document(path))
+                if last_updated:
+                    conn.execute(
+                        "UPDATE documents SET last_updated = %s WHERE id = %s",
+                        (last_updated, existing[0]),
+                    )
+                    conn.execute(_REFRESH_CURRENT, (existing[1],))
+                    conn.commit()
             return {"file": path.name, "status": "skipped", "chunks": 0}
 
         blocks = parse_document(path)
@@ -42,13 +74,14 @@ def ingest_file(path: Path, title: str | None = None) -> dict:
             chunk_overlap_tokens=settings.chunk_overlap_tokens,
         )
 
+        family = family_of(title or path.stem)
         doc_id = conn.execute(
             """
-            INSERT INTO documents (title, source_url, licence, sha256)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO documents (title, source_url, licence, sha256, family, last_updated)
+            VALUES (%s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
-            (title or path.stem, None, None, digest),
+            (family, None, None, digest, family, find_last_updated(blocks)),
         ).fetchone()[0]
 
         for c in chunks:
@@ -60,6 +93,7 @@ def ingest_file(path: Path, title: str | None = None) -> dict:
                 (doc_id, c.chunk_index, c.page, c.section, c.text),
             )
 
+        conn.execute(_REFRESH_CURRENT, (family,))
         conn.commit()
         return {"file": path.name, "status": "ingested", "chunks": len(chunks)}
 
@@ -86,6 +120,9 @@ def ingest_directory(directory: Path) -> None:
         else:
             skipped += 1
             print(f"  skipped   {result['file']}  (already ingested)")
+
+    embedded = backfill_missing_embeddings()
+    print(f"  embedded  {embedded} chunk(s)")
 
     print(
         f"\nDone. {ingested} file(s) ingested ({total_chunks} chunks), "

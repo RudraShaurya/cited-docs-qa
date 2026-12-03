@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 
 import pymupdf as fitz
@@ -7,6 +8,7 @@ from docx import Document as DocxDocument
 
 HYPHEN_BREAK_RE = re.compile(r"(\w)-\n(\w)")
 HEADING_STYLE_RE = re.compile(r"^Heading\s*\d*$", re.IGNORECASE)
+LAST_UPDATED_RE = re.compile(r"Last updated:?\s*([A-Z][a-z]+)\s+(\d{4})")
 
 
 @dataclass
@@ -84,6 +86,18 @@ def parse_docx(path: Path) -> list[ParsedBlock]:
 
     flush()
     return blocks
+
+
+def find_last_updated(blocks: list[ParsedBlock]) -> date | None:
+    """Edition date from a "Last updated: <Month> <Year>" line, as the 1st of that month."""
+    text = re.sub(r"\s+", " ", " ".join(b.text for b in blocks))
+    match = LAST_UPDATED_RE.search(text)
+    if not match:
+        return None
+    try:
+        return datetime.strptime(f"{match.group(1)} {match.group(2)}", "%B %Y").date()
+    except ValueError:
+        return None
 
 
 def parse_document(path: Path) -> list[ParsedBlock]:
