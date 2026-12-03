@@ -26,5 +26,8 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 5
     refusal_min_similarity: float = 0.35
 
+    # The only directory the agent's create_summary_report tool may write to.
+    report_dir: str = "reports"
+
 
 settings = Settings()

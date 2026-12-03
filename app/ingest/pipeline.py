@@ -33,6 +33,15 @@ def family_of(name: str) -> str:
     return name.split(EDITION_SEPARATOR, 1)[0]
 
 
+def _insert_pages(conn, doc_id, blocks) -> None:
+    for block in blocks:
+        if block.page is not None:
+            conn.execute(
+                "INSERT INTO pages (document_id, page, text) VALUES (%s, %s, %s)",
+                (doc_id, block.page, block.text),
+            )
+
+
 def sha256_of(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -52,19 +61,26 @@ def ingest_file(path: Path, title: str | None = None) -> dict:
 
     with pool.connection() as conn:
         existing = conn.execute(
-            "SELECT id, family, last_updated FROM documents WHERE sha256 = %s", (digest,)
+            """
+            SELECT d.id, d.family, d.last_updated,
+                   EXISTS (SELECT 1 FROM pages p WHERE p.document_id = d.id)
+            FROM documents d WHERE d.sha256 = %s
+            """,
+            (digest,),
         ).fetchone()
         if existing:
-            if existing[2] is None:
-                # Ingested before editions were tracked; fill the date in now.
-                last_updated = find_last_updated(parse_document(path))
-                if last_updated:
+            doc_id, family, last_updated, has_pages = existing
+            if last_updated is None or not has_pages:
+                # Ingested before editions/pages were stored; fill them in now.
+                blocks = parse_document(path)
+                if last_updated is None and (found := find_last_updated(blocks)):
                     conn.execute(
-                        "UPDATE documents SET last_updated = %s WHERE id = %s",
-                        (last_updated, existing[0]),
+                        "UPDATE documents SET last_updated = %s WHERE id = %s", (found, doc_id)
                     )
-                    conn.execute(_REFRESH_CURRENT, (existing[1],))
-                    conn.commit()
+                    conn.execute(_REFRESH_CURRENT, (family,))
+                if not has_pages:
+                    _insert_pages(conn, doc_id, blocks)
+                conn.commit()
             return {"file": path.name, "status": "skipped", "chunks": 0}
 
         blocks = parse_document(path)
@@ -93,6 +109,7 @@ def ingest_file(path: Path, title: str | None = None) -> dict:
                 (doc_id, c.chunk_index, c.page, c.section, c.text),
             )
 
+        _insert_pages(conn, doc_id, blocks)
         conn.execute(_REFRESH_CURRENT, (family,))
         conn.commit()
         return {"file": path.name, "status": "ingested", "chunks": len(chunks)}

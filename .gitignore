@@ -10,6 +10,9 @@ env/
 
 .env
 
+# Markdown reports written by the agent's create_summary_report tool
+reports/
+
 *.egg-info/
 dist/
 build/
