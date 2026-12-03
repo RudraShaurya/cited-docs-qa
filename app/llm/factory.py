@@ -24,4 +24,28 @@ def get_llm_client() -> LLMClient:
             raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
         return OpenAIClient(api_key=settings.openai_api_key, model=settings.llm_model)
 
+    if provider == "azure_openai":
+        from openai import AzureOpenAI
+
+        from app.llm.openai_client import OpenAIClient
+
+        missing = [
+            name
+            for name, value in [
+                ("AZURE_OPENAI_ENDPOINT", settings.azure_openai_endpoint),
+                ("AZURE_OPENAI_API_KEY", settings.azure_openai_api_key),
+                ("AZURE_OPENAI_DEPLOYMENT", settings.azure_openai_deployment),
+            ]
+            if not value
+        ]
+        if missing:
+            raise ValueError(f"{', '.join(missing)} required when LLM_PROVIDER=azure_openai")
+        client = AzureOpenAI(
+            azure_endpoint=settings.azure_openai_endpoint,
+            api_key=settings.azure_openai_api_key,
+            api_version=settings.azure_openai_api_version,
+        )
+        # Azure routes requests by deployment name, so that is the "model" here.
+        return OpenAIClient(model=settings.azure_openai_deployment, client=client)
+
     raise ValueError(f"Unknown LLM_PROVIDER: {settings.llm_provider!r}")

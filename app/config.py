@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     openai_api_key: str = ""
 
+    azure_openai_endpoint: str = ""
+    azure_openai_api_key: str = ""
+    azure_openai_deployment: str = ""
+    azure_openai_api_version: str = "2024-10-21"
+
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384
 
