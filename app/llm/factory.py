@@ -25,7 +25,7 @@ def get_llm_client() -> LLMClient:
         return OpenAIClient(api_key=settings.openai_api_key, model=settings.llm_model)
 
     if provider == "azure_openai":
-        from openai import AzureOpenAI
+        from openai import AzureOpenAI, OpenAI
 
         from app.llm.openai_client import OpenAIClient
 
@@ -40,11 +40,17 @@ def get_llm_client() -> LLMClient:
         ]
         if missing:
             raise ValueError(f"{', '.join(missing)} required when LLM_PROVIDER=azure_openai")
-        client = AzureOpenAI(
-            azure_endpoint=settings.azure_openai_endpoint,
-            api_key=settings.azure_openai_api_key,
-            api_version=settings.azure_openai_api_version,
-        )
+        endpoint = settings.azure_openai_endpoint.rstrip("/")
+        if endpoint.endswith("/openai/v1"):
+            # Azure's v1 API (what Microsoft Foundry shows by default) speaks the
+            # plain OpenAI protocol and takes no api-version.
+            client = OpenAI(base_url=endpoint + "/", api_key=settings.azure_openai_api_key)
+        else:
+            client = AzureOpenAI(
+                azure_endpoint=endpoint,
+                api_key=settings.azure_openai_api_key,
+                api_version=settings.azure_openai_api_version,
+            )
         # Azure routes requests by deployment name, so that is the "model" here.
         return OpenAIClient(model=settings.azure_openai_deployment, client=client)
 

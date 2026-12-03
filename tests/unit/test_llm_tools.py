@@ -131,3 +131,21 @@ def test_azure_provider_uses_deployment_as_model(monkeypatch):
     monkeypatch.setattr(settings, "azure_openai_deployment", "gpt-4.1-mini")
 
     assert get_llm_client().model == "gpt-4.1-mini"
+
+
+def test_azure_v1_endpoint_uses_plain_openai_client(monkeypatch):
+    from openai import AzureOpenAI
+
+    from app.config import settings
+    from app.llm.factory import get_llm_client
+
+    monkeypatch.setattr(settings, "llm_provider", "azure_openai")
+    monkeypatch.setattr(
+        settings, "azure_openai_endpoint", "https://res.services.ai.azure.com/openai/v1"
+    )
+    monkeypatch.setattr(settings, "azure_openai_api_key", "test-key")
+    monkeypatch.setattr(settings, "azure_openai_deployment", "gpt-4.1-mini")
+
+    client = get_llm_client()._client
+    assert not isinstance(client, AzureOpenAI)
+    assert str(client.base_url) == "https://res.services.ai.azure.com/openai/v1/"
