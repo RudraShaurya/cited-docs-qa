@@ -71,6 +71,17 @@
   .doc-row .count { color: var(--muted); }
   .empty-state { color: var(--muted); font-style: italic; }
   .spinner { color: var(--muted); font-size: 0.9rem; }
+
+  .trace { margin-top: 0.9rem; font-size: 0.85rem; }
+  .trace summary { cursor: pointer; color: var(--muted); }
+  .trace ol { margin: 0.5rem 0 0; padding-left: 1.4rem; }
+  .trace li { margin-bottom: 0.35rem; }
+  .trace code { font-size: 0.8rem; word-break: break-word; }
+  .trace .err { color: var(--refuse); }
+  .tag {
+    font-size: 0.72rem; padding: 0 0.35rem; border-radius: 4px; margin-left: 0.35rem;
+    border: 1px solid var(--border); color: var(--muted);
+  }
 </style>
 </head>
 <body>
@@ -85,6 +96,7 @@
     <textarea id="question" placeholder="e.g. How much long service leave am I entitled to?" required></textarea>
     <div class="ask-row">
       <select id="mode">
+        <option value="agent">Agent (multi-step, uses tools)</option>
         <option value="hybrid" selected>Hybrid (recommended)</option>
         <option value="vector">Vector only</option>
         <option value="keyword">Keyword only</option>
@@ -121,11 +133,14 @@ function renderAnswer(data) {
 
   let answerHtml = escapeHtml(data.answer);
   if (!data.refused && data.citations.length) {
-    answerHtml = answerHtml.replace(/\[S(\d+)\]/g, (match, num) => {
-      const found = data.citations.some(c => String(c.marker) === num);
-      return found
-        ? `<span class="cite-marker" data-marker="${num}">${match}</span>`
-        : match;
+    // Handles [S1] and grouped markers like [S1, S2]; each number becomes clickable.
+    answerHtml = answerHtml.replace(/\[(S\d+(?:\s*,\s*S\d+)*)\]/g, (match, group) => {
+      const parts = group.split(/\s*,\s*/).map(part => {
+        const num = part.slice(1);
+        const found = data.citations.some(c => String(c.marker) === num);
+        return found ? `<span class="cite-marker" data-marker="${num}">S${num}</span>` : part;
+      });
+      return `[${parts.join(', ')}]`;
     });
   }
   box.innerHTML = answerHtml;
@@ -140,8 +155,11 @@ function renderAnswer(data) {
       div.className = 'citation';
       div.id = `citation-${c.marker}`;
       const pageInfo = c.page ? `, page ${c.page}` : '';
+      const edition = c.edition
+        ? `<span class="tag">${escapeHtml(c.edition)} edition${c.is_current ? '' : ', superseded'}</span>`
+        : '';
       div.innerHTML = `
-        <div class="meta">[S${c.marker}] ${escapeHtml(c.title)}${pageInfo}</div>
+        <div class="meta">[S${c.marker}] ${escapeHtml(c.title)}${pageInfo}${edition}</div>
         <div>${escapeHtml(c.snippet)}</div>
       `;
       citeContainer.appendChild(div);
@@ -164,11 +182,46 @@ function renderAnswer(data) {
     });
   }
 
+  if (data.trace) {
+    resultEl.appendChild(renderTrace(data.trace));
+  }
+
   const meta = document.createElement('div');
   meta.className = 'meta-row';
   const t = data.timings_ms || {};
-  meta.textContent = `model: ${data.model || 'unknown'} · retrieve ${Math.round(t.retrieve || 0)}ms · generate ${Math.round(t.generate || 0)}ms`;
+  meta.textContent = data.trace
+    ? `model: ${data.model || 'unknown'} · ${data.steps} steps · ${data.trace.length} tool calls · ` +
+      `${data.usage.input_tokens + data.usage.output_tokens} tokens · ` +
+      `$${data.cost_usd.toFixed(4)} · ${(t.total / 1000).toFixed(1)}s`
+    : `model: ${data.model || 'unknown'} · retrieve ${Math.round(t.retrieve || 0)}ms · generate ${Math.round(t.generate || 0)}ms`;
   resultEl.appendChild(meta);
+}
+
+function summariseResult(call) {
+  const r = call.result;
+  if (!call.ok) return `<span class="err">error: ${escapeHtml(r.error)}</span>`;
+  if (call.name === 'search_documents') {
+    return escapeHtml(r.results.map(x => `${x.source} ${x.document} (${x.edition || 'undated'})`).join('; ') || 'no results');
+  }
+  if (call.name === 'get_page') return escapeHtml(`${r.source} ${r.document} p${r.page} (${r.edition || 'undated'})`);
+  if (call.name === 'calculate') return escapeHtml(`= ${r.result}`);
+  if (call.name === 'compare_sections') {
+    return escapeHtml(r.identical ? 'identical' :
+      `${r.changed.length} changed, ${r.only_in_a.length} removed, ${r.only_in_b.length} added`);
+  }
+  if (call.name === 'create_summary_report') return escapeHtml(`saved ${r.report}`);
+  return '';
+}
+
+function renderTrace(trace) {
+  const details = document.createElement('details');
+  details.className = 'trace';
+  const items = trace.map(call => `
+    <li><strong>${escapeHtml(call.name)}</strong>
+      <code>${escapeHtml(JSON.stringify(call.arguments))}</code><br>
+      → ${summariseResult(call)}</li>`).join('');
+  details.innerHTML = `<summary>How the agent got there (${trace.length} tool calls)</summary><ol>${items}</ol>`;
+  return details;
 }
 
 form.addEventListener('submit', async (e) => {
@@ -176,14 +229,15 @@ form.addEventListener('submit', async (e) => {
   const question = questionEl.value.trim();
   if (!question) return;
 
+  const isAgent = modeEl.value === 'agent';
   submitBtn.disabled = true;
-  resultEl.innerHTML = '<p class="spinner">Thinking…</p>';
+  resultEl.innerHTML = `<p class="spinner">${isAgent ? 'Researching (several steps)…' : 'Thinking…'}</p>`;
 
   try {
-    const response = await fetch('/ask', {
+    const response = await fetch(isAgent ? '/agent' : '/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, mode: modeEl.value }),
+      body: JSON.stringify(isAgent ? { question } : { question, mode: modeEl.value }),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
@@ -208,7 +262,12 @@ async function loadDocuments() {
       return;
     }
     body.innerHTML = docs
-      .map(d => `<div class="doc-row"><span>${escapeHtml(d.title)}</span><span class="count">${d.chunk_count} chunks</span></div>`)
+      .map(d => {
+        const edition = d.last_updated
+          ? `<span class="tag">${escapeHtml(d.last_updated.slice(0, 7))}${d.is_current ? '' : ', superseded'}</span>`
+          : '';
+        return `<div class="doc-row"><span>${escapeHtml(d.title)}${edition}</span><span class="count">${d.chunk_count} chunks</span></div>`;
+      })
       .join('');
   } catch {
     body.innerHTML = '<p class="empty-state">Could not load document list.</p>';

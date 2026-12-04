@@ -7,6 +7,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.agent.loop import AgentResult, run_agent
 from app.answer import AnswerResult, answer_question
 from app.config import settings
 from app.db import health_check, run_migrations
@@ -57,6 +58,46 @@ class AskResponse(BaseModel):
     retrieval: list[dict]
     timings_ms: dict[str, float]
     model: str
+
+
+class AgentRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    max_steps: int | None = Field(default=None, ge=1, le=12)
+
+
+class AgentCitationResponse(BaseModel):
+    marker: int
+    document_id: str
+    title: str
+    edition: str | None
+    is_current: bool
+    page: int | None
+    snippet: str
+
+
+class ToolTraceResponse(BaseModel):
+    step: int
+    name: str
+    arguments: dict | None
+    ok: bool
+    result: dict
+    duration_ms: float
+
+
+class AgentResponse(BaseModel):
+    answer: str
+    raw_answer: str
+    citations: list[AgentCitationResponse]
+    refused: bool
+    trace: list[ToolTraceResponse]
+    invalid_citations: list[int]
+    steps: int
+    stopped_reason: str
+    usage: dict[str, int]
+    cost_usd: float
+    timings_ms: dict[str, float]
+    model: str
+    reports: list[str]
 
 
 class DocumentResponse(BaseModel):
@@ -205,4 +246,56 @@ def ask(request: AskRequest):
         ],
         timings_ms=result.timings_ms,
         model=result.model,
+    )
+
+
+@app.post("/agent", response_model=AgentResponse)
+def agent(request: AgentRequest):
+    new_request_id()
+
+    try:
+        llm = get_llm_client()
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=f"LLM not configured: {exc}") from exc
+
+    try:
+        result: AgentResult = run_agent(request.question, llm, max_steps=request.max_steps)
+    except NotImplementedError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"LLM_PROVIDER={settings.llm_provider} does not support tool calling.",
+        ) from exc
+    except Exception as exc:
+        log_event("agent_failed", question_len=len(request.question), error=str(exc))
+        raise HTTPException(status_code=503, detail="The language model is unavailable.") from exc
+
+    log_event(
+        "agent",
+        question_len=len(request.question),
+        steps=result.steps,
+        tool_calls=[t.name for t in result.trace],
+        tool_errors=sum(not t.ok for t in result.trace),
+        refused=result.refused,
+        invalid_citations=result.invalid_citations,
+        stopped_reason=result.stopped_reason,
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
+        cost_usd=result.cost_usd,
+        timings_ms=result.timings_ms,
+    )
+
+    return AgentResponse(
+        answer=result.answer,
+        raw_answer=result.raw_answer,
+        citations=[AgentCitationResponse(**vars(c)) for c in result.citations],
+        refused=result.refused,
+        trace=[ToolTraceResponse(**vars(t)) for t in result.trace],
+        invalid_citations=result.invalid_citations,
+        steps=result.steps,
+        stopped_reason=result.stopped_reason,
+        usage=vars(result.usage),
+        cost_usd=result.cost_usd,
+        timings_ms=result.timings_ms,
+        model=result.model,
+        reports=result.reports,
     )

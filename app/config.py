@@ -29,5 +29,13 @@ class Settings(BaseSettings):
     # The only directory the agent's create_summary_report tool may write to.
     report_dir: str = "reports"
 
+    agent_max_steps: int = 8
+    agent_max_tool_calls: int = 16
+
+    # USD per million tokens, used to report cost per request. Defaults are
+    # gpt-4.1-mini list prices; set them to your deployment's actual prices.
+    llm_input_usd_per_mtok: float = 0.40
+    llm_output_usd_per_mtok: float = 1.60
+
 
 settings = Settings()
