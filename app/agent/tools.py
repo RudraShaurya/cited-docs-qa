@@ -145,6 +145,14 @@ def get_page(args: dict, ctx: ToolContext) -> dict:
     if edition is not None and not re.fullmatch(r"\d{4}-\d{2}", str(edition)):
         raise ToolError("'edition' must look like '2023-07' (omit it for the current edition)")
 
+    # Models often pass a source id ("S1") instead of the document name; resolve
+    # it to that source's document and, unless given, its edition.
+    if re.fullmatch(r"\[?S\d+\]?", document, re.IGNORECASE):
+        source = ctx.get_source(document)
+        document = source.title
+        if edition is None and source.edition is not None:
+            edition = _edition_str(source.edition)
+
     with get_pool().connection() as conn:
         editions = conn.execute(
             """
@@ -348,7 +356,10 @@ TOOLS: dict[str, Tool] = {
                     "properties": {
                         "document": {
                             "type": "string",
-                            "description": "The 'document' value from a search result.",
+                            "description": (
+                                "The 'document' value from a search result, or a source id "
+                                "like S2 to read the page around that source."
+                            ),
                         },
                         "page": {"type": "integer", "description": "Page number, from 1."},
                         "edition": {

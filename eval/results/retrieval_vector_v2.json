@@ -1,0 +1,13 @@
+{
+  "mode": "vector",
+  "k": 5,
+  "generated_at": "2026-12-04T14:52:51",
+  "retrieval": {
+    "recall_at_k": 0.9024390243902439,
+    "k": 5,
+    "mrr_at_k": 0.8334325396825397,
+    "mrr_k": 10,
+    "answerable_questions": 40,
+    "total_gold_items": 41
+  }
+}

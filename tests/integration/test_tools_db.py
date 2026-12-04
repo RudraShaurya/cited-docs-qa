@@ -65,6 +65,23 @@ def test_get_page_fetches_named_edition(clean_db, tmp_path):
     assert "$23.23" in page["text"]
 
 
+def test_get_page_accepts_a_source_id(clean_db, tmp_path):
+    _ingest_two_editions(tmp_path)
+    ctx = ToolContext(report_dir=tmp_path)
+    found = run_tool(
+        "search_documents", {"query": "national minimum wage", "include_history": True}, ctx
+    )
+    old = next(r for r in found["results"] if r["edition"] == "2023-07")
+
+    page = run_tool("get_page", {"document": old["source"], "page": 2}, ctx)
+
+    # Resolves to the same document and edition as the cited source.
+    assert page["document"] == "Wages"
+    assert page["edition"] == "2023-07"
+    assert "old edition" in page["text"]
+    assert "Unknown source" in run_tool("get_page", {"document": "S99", "page": 1}, ctx)["error"]
+
+
 def test_get_page_errors_are_actionable(clean_db, tmp_path):
     _ingest_two_editions(tmp_path)
     ctx = ToolContext(report_dir=tmp_path)

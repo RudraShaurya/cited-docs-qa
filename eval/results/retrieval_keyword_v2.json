@@ -1,0 +1,13 @@
+{
+  "mode": "keyword",
+  "k": 5,
+  "generated_at": "2026-12-04T14:53:10",
+  "retrieval": {
+    "recall_at_k": 0.2926829268292683,
+    "k": 5,
+    "mrr_at_k": 0.2833333333333333,
+    "mrr_k": 10,
+    "answerable_questions": 40,
+    "total_gold_items": 41
+  }
+}
