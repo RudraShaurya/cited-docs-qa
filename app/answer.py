@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from app.config import settings
 from app.llm.base import LLMClient
 from app.retrieval.hybrid import retrieve
+from app.telemetry import tracer
 
 REFUSAL_MESSAGE = "I can't find an answer to that in the provided documents."
 
@@ -120,7 +121,8 @@ def answer_question(
     k = top_k or settings.retrieval_top_k
 
     t0 = time.monotonic()
-    chunks = retrieve(question, k=k, mode=mode)
+    with tracer.start_as_current_span("rag.retrieve"):
+        chunks = retrieve(question, k=k, mode=mode)
     retrieve_ms = (time.monotonic() - t0) * 1000
 
     if should_refuse_before_generation(chunks):
@@ -136,7 +138,8 @@ def answer_question(
     user_prompt = f"Sources:\n\n{_build_sources_block(chunks)}\n\nQuestion: {question}"
 
     t1 = time.monotonic()
-    raw_answer = llm.generate(SYSTEM_PROMPT, user_prompt)
+    with tracer.start_as_current_span("rag.generate"):
+        raw_answer = llm.generate(SYSTEM_PROMPT, user_prompt)
     generate_ms = (time.monotonic() - t1) * 1000
 
     citations, refused = parse_and_validate_citations(raw_answer, chunks)

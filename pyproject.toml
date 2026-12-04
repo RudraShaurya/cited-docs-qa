@@ -24,6 +24,7 @@ dependencies = [
     "python-multipart>=0.0.12",
     "anthropic>=0.40",
     "openai>=1.57",
+    "azure-monitor-opentelemetry>=1.6",
 ]
 
 [dependency-groups]

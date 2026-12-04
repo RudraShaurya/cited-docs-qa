@@ -26,11 +26,18 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 5
     refusal_min_similarity: float = 0.35
 
+    # POST /documents. Disabled in the public Azure deployment so strangers
+    # can't add files to the index.
+    allow_uploads: bool = True
+
     # The only directory the agent's create_summary_report tool may write to.
     report_dir: str = "reports"
 
     agent_max_steps: int = 8
     agent_max_tool_calls: int = 16
+
+    # Set in Azure (Container Apps) to export traces to Application Insights.
+    applicationinsights_connection_string: str = ""
 
     # USD per million tokens, used to report cost per request. Defaults are
     # gpt-4.1-mini list prices; set them to your deployment's actual prices.

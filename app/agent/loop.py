@@ -10,6 +10,7 @@ from app.agent.tools import TOOLS, ToolContext, run_tool, to_json
 from app.answer import REFUSAL_MESSAGE, cited_markers
 from app.config import settings
 from app.llm.base import LLMClient, Usage
+from app.telemetry import tracer
 
 SYSTEM_PROMPT_TEMPLATE = """You are a research assistant that answers questions about a \
 collection of Australian workplace fact sheets, using ONLY what your tools return. \
@@ -138,6 +139,24 @@ def run_agent(
     max_tool_calls: int | None = None,
     report_dir: Path | None = None,
 ) -> AgentResult:
+    with tracer.start_as_current_span("agent.run") as span:
+        result = _run_agent(question, llm, max_steps, max_tool_calls, report_dir)
+        span.set_attribute("agent.steps", result.steps)
+        span.set_attribute("agent.tool_calls", len(result.trace))
+        span.set_attribute("agent.tool_errors", sum(not t.ok for t in result.trace))
+        span.set_attribute("agent.refused", result.refused)
+        span.set_attribute("agent.stopped_reason", result.stopped_reason)
+        span.set_attribute("agent.cost_usd", result.cost_usd)
+        return result
+
+
+def _run_agent(
+    question: str,
+    llm: LLMClient,
+    max_steps: int | None,
+    max_tool_calls: int | None,
+    report_dir: Path | None,
+) -> AgentResult:
     max_steps = max_steps or settings.agent_max_steps
     max_tool_calls = max_tool_calls or settings.agent_max_tool_calls
     ctx = ToolContext(report_dir=report_dir or Path(settings.report_dir))
@@ -154,9 +173,13 @@ def run_agent(
 
     def call_llm(offer_tools: bool):
         nonlocal llm_ms
-        t0 = time.monotonic()
-        turn = llm.chat(system_prompt, messages, tools if offer_tools else [])
-        llm_ms += (time.monotonic() - t0) * 1000
+        with tracer.start_as_current_span("agent.llm_call") as span:
+            t0 = time.monotonic()
+            turn = llm.chat(system_prompt, messages, tools if offer_tools else [])
+            llm_ms += (time.monotonic() - t0) * 1000
+            span.set_attribute("llm.input_tokens", turn.usage.input_tokens)
+            span.set_attribute("llm.output_tokens", turn.usage.output_tokens)
+            span.set_attribute("llm.tool_calls", len(turn.tool_calls))
         usage.input_tokens += turn.usage.input_tokens
         usage.output_tokens += turn.usage.output_tokens
         return turn
@@ -175,9 +198,12 @@ def run_agent(
                 stopped_reason = "tool_call_limit"
                 duration = 0.0
             else:
-                t0 = time.monotonic()
-                result = run_tool(call.name, call.arguments, ctx)
-                duration = (time.monotonic() - t0) * 1000
+                with tracer.start_as_current_span(f"agent.tool.{call.name}") as span:
+                    t0 = time.monotonic()
+                    result = run_tool(call.name, call.arguments, ctx)
+                    duration = (time.monotonic() - t0) * 1000
+                    span.set_attribute("tool.name", call.name)
+                    span.set_attribute("tool.ok", "error" not in result)
                 tool_ms += duration
             trace.append(
                 ToolTrace(

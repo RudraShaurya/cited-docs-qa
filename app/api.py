@@ -14,7 +14,8 @@ from app.db import health_check, run_migrations
 from app.ingest.pipeline import SUPPORTED_SUFFIXES, ingest_file
 from app.llm.factory import get_llm_client
 from app.logging import log_event, new_request_id
-from app.retrieval.embed import backfill_missing_embeddings
+from app.retrieval.embed import backfill_missing_embeddings, embed_query
+from app.telemetry import configure_telemetry
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 UPLOAD_DIR = Path("/tmp/cited-docs-qa-uploads")
@@ -25,8 +26,15 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 async def lifespan(_: FastAPI):
     run_migrations()
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    # Load the embedding model now (several seconds) rather than on the first
+    # request; the server only starts accepting traffic after this returns.
+    embed_query("warm-up")
     yield
 
+
+# Before the app is created, so the Azure Monitor distro can instrument
+# FastAPI requests. A no-op unless APPLICATIONINSIGHTS_CONNECTION_STRING is set.
+configure_telemetry()
 
 app = FastAPI(title="Cited Document Q&A", lifespan=lifespan)
 
@@ -137,6 +145,8 @@ def health():
 
 @app.post("/documents", response_model=IngestResponse)
 async def upload_document(file: UploadFile = File(...)):
+    if not settings.allow_uploads:
+        raise HTTPException(status_code=403, detail="Uploads are disabled on this deployment.")
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUPPORTED_SUFFIXES:
         raise HTTPException(

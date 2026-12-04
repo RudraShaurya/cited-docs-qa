@@ -40,6 +40,16 @@ def test_upload_rejects_bad_file_type(client):
     assert response.status_code == 400
 
 
+def test_upload_can_be_disabled(client, tmp_path, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "allow_uploads", False)
+    pdf_path = make_pdf(tmp_path / "doc.pdf", ["Some content."])
+    with pdf_path.open("rb") as f:
+        response = client.post("/documents", files={"file": ("doc.pdf", f, "application/pdf")})
+    assert response.status_code == 403
+
+
 def test_upload_then_ask_returns_cited_answer(client, tmp_path):
     pdf_path = make_pdf(
         tmp_path / "leave.pdf",
