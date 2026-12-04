@@ -9,6 +9,8 @@ from docx import Document as DocxDocument
 HYPHEN_BREAK_RE = re.compile(r"(\w)-\n(\w)")
 HEADING_STYLE_RE = re.compile(r"^Heading\s*\d*$", re.IGNORECASE)
 LAST_UPDATED_RE = re.compile(r"Last updated:?\s*([A-Z][a-z]+)\s+(\d{4})")
+# Lines whose tops are within this many points are treated as one row.
+ROW_TOLERANCE_PT = 3
 
 
 @dataclass
@@ -43,10 +45,81 @@ def _strip_repeated_lines(pages: list[str]) -> list[str]:
     return cleaned_pages
 
 
+def _center_in(bbox, rect) -> bool:
+    return rect.contains(fitz.Point((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2))
+
+
+def _table_text(table, words) -> str:
+    """One line per table row, cells joined by " | ", each cell's words in visual order."""
+    lines = []
+    for row in table.rows:
+        cells, seen = [], set()
+        for cell in row.cells:
+            # Merged cells repeat the same box across columns; read each once.
+            if cell is None or tuple(cell) in seen:
+                continue
+            seen.add(tuple(cell))
+            rect = fitz.Rect(cell)
+            inside = sorted(
+                (w for w in words if _center_in(w[:4], rect)), key=lambda w: (round(w[3]), w[0])
+            )
+            if text := " ".join(w[4] for w in inside):
+                cells.append(text)
+        if cells:
+            lines.append(" | ".join(cells))
+    return "\n".join(lines)
+
+
+def _page_text(page) -> str:
+    """Page text in visual reading order, with tables rendered row by row.
+
+    Plain get_text() follows the PDF's internal order, which inside table
+    cells can be scrambled ("At least / 5 years / 4 years but less than /
+    8 weeks"). Sorting the whole page by position instead would interleave
+    side-by-side columns. So: tables are detected and written one row per
+    line; for everything else, keep PyMuPDF's block order and sort each
+    block's lines top-to-bottom, joining lines on the same row left-to-right.
+    """
+    words = page.get_text("words")
+    tables = [(fitz.Rect(t.bbox), _table_text(t, words)) for t in page.find_tables().tables]
+    emitted: set[int] = set()
+
+    out = []
+    for block in page.get_text("dict")["blocks"]:
+        if block.get("type") != 0:  # 0 = text; skip images
+            continue
+        table_index = next(
+            (i for i, (rect, _) in enumerate(tables) if _center_in(block["bbox"], rect)), None
+        )
+        if table_index is not None:
+            # Replace the table's raw blocks with its rows, at the first one's position.
+            if table_index not in emitted:
+                emitted.add(table_index)
+                out.append(tables[table_index][1])
+            continue
+        lines = []
+        for line in block["lines"]:
+            text = "".join(span["text"] for span in line["spans"]).strip()
+            if text:
+                lines.append((line["bbox"][1], line["bbox"][0], text))
+        lines.sort()
+
+        rows: list[list[tuple[float, str]]] = []
+        row_y: float | None = None
+        for y, x, text in lines:
+            if row_y is not None and abs(y - row_y) <= ROW_TOLERANCE_PT:
+                rows[-1].append((x, text))
+            else:
+                rows.append([(x, text)])
+                row_y = y
+        out.append("\n".join(" ".join(t for _, t in sorted(row)) for row in rows))
+    return "\n".join(out)
+
+
 def parse_pdf(path: Path) -> list[ParsedBlock]:
     doc = fitz.open(path)
     try:
-        raw_pages = [page.get_text() for page in doc]
+        raw_pages = [_page_text(page) for page in doc]
     finally:
         doc.close()
 

@@ -16,6 +16,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from app.agent.calc import CalcError, evaluate
+from app.answer import cited_markers
 from app.db import get_pool
 from app.ingest.chunk import SENTENCE_SPLIT_RE
 from app.llm.base import ToolSpec
@@ -25,7 +26,6 @@ MAX_SEARCH_K = 10
 MAX_DIFF_ITEMS = 20
 MAX_REPORT_CHARS = 20_000
 MAX_REPORTS_PER_RUN = 3
-MARKER_RE = re.compile(r"\[S(\d+)\]")
 # Figures worth flagging when they differ between two passages: money,
 # percentages and durations, e.g. "$26.44", "25%", "12 weeks", "38 hours".
 FIGURE_RE = re.compile(
@@ -269,7 +269,7 @@ def create_summary_report(args: dict, ctx: ToolContext) -> dict:
     if len(ctx.reports_written) >= MAX_REPORTS_PER_RUN:
         raise ToolError(f"At most {MAX_REPORTS_PER_RUN} reports can be written per request")
 
-    cited = sorted({int(m) for m in MARKER_RE.findall(body)})
+    cited = cited_markers(body)
     unknown = [m for m in cited if m not in ctx.sources]
     if unknown:
         raise ToolError(f"Report cites unknown sources: {', '.join(f'S{m}' for m in unknown)}")

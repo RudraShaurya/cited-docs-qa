@@ -1,6 +1,7 @@
 import app.answer as answer_module
 from app.answer import (
     REFUSAL_MESSAGE,
+    cited_markers,
     parse_and_validate_citations,
     should_refuse_before_generation,
 )
@@ -34,6 +35,11 @@ def test_citation_parsing_extracts_valid_markers():
     assert len(citations) == 2
     assert citations[0].marker == 1
     assert citations[1].marker == 2
+
+
+def test_grouped_citations_are_recognised():
+    assert cited_markers("Both say so [S1, S2]. Also [S3,S1] and [S4].") == [1, 2, 3, 4]
+    assert cited_markers("Not citations: [S], [1], S5, [S1 S2].") == []
 
 
 def test_citation_parsing_drops_out_of_range_markers():
